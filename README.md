@@ -84,7 +84,7 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 ### Resultado detallado de la ejecución en BigQuery
 
 | Control | Valor |
-| :--- | :---: |
+| --- | --- |
 | `01 filas en el bruto` | 4243 |
 | `02 filas en el staging` | 4243 |
 | `03 T1: id_fila nulos` | 0 |
@@ -110,3 +110,23 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 
 3. **Si quitaras el recorte de caracteres (`SUBSTR`) de la regla T2, o si mañana la API del ColCERT enviara en `divipola_departamento` un texto como `"Sin información"` o `"No reporta"`, ¿qué pasaría con esos registros en tu vista de staging y cómo lo detectarías con tus cifras de control?**
    - **Respuesta:** Los registros quedarían como nulo en la base de datos, en las cifras de control aparecerían como datos nulos en los controles `05, 06, 07 y 08` donde los controles `05 y 07` entregan 0 (cero) nulos y los controles `06 y 08` entregan los nulos debido al error que se genera.
+
+## Mi indicador (S6)
+**Pregunta:** ¿Qué tipos de entidad concentran los ciberincidentes de mayor importancia en Colombia y cuál es el tipo de ataque predominante en cada uno?
+
+**Una fila del staging =** Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT · **Llave:** `id_fila` (`socrata_id`)
+
+**H1:** Si una llave se repite, se queda el primer registro ordenado por `id_fila` (`ROW_NUMBER() OVER (PARTITION BY id_fila ORDER BY id_fila) = 1`). Como cada fila ya tiene un `id_fila` único, se conservan las 4,243 filas sin descartar ninguna.
+
+| Control | Esperaba | Salió | ¿Cuadra? |
+| :--- | :---: | :---: | :---: |
+| **Llaves distintas = filas con `n_copia = 1`** | Iguales (`4243 = 4243`) | `4243 = 4243` | Sí |
+| **Filas que entran al indicador** | `1739` (incidentes `'Grave'` y `'Muy Grave'`) | `1739` | Sí |
+
+**Resultado:**
+| control | valor |
+| :--- | :---: |
+| 01 filas en el staging | 4243 |
+| 02 llaves distintas | 4243 |
+| 03 filas con n_copia = 1 | 4243 |
+| 04 filas que entran al indicador | 1739 |
