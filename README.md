@@ -130,3 +130,10 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 | 02 llaves distintas | 4243 |
 | 03 filas con n_copia = 1 | 4243 |
 | 04 filas que entran al indicador | 1739 |
+
+## Mi hecho (S6)
+
+* **Una fila de `mart.fct_incidentes` =** Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT (`id_fila`).
+* **Filas del staging → filas del hecho:** `4243 → 4243` (sin descartes porque `id_fila` es único desde origen).
+* **Comprobación de granularidad en el hecho (`llaves = filas`):** `4243 = 4243`
+* **El indicador desde el hecho = el de la consulta:** Sí (`1739` incidentes de mayor importancia, con exactamente los mismos conteos por grupo).
