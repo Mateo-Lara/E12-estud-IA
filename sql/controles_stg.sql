@@ -1,4 +1,3 @@
--- sql/ctrl_stg_agi2_ekag.sql
 -- Cifras de control del staging: filas antes y después, nulos nuevos y valores distintos.
 SELECT '01 filas en el bruto' AS control, COUNT(*) AS valor FROM bruto.agi2_ekag
 UNION ALL SELECT '02 filas en el staging', COUNT(*) FROM staging.stg_agi2_ekag

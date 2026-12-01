@@ -84,7 +84,7 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 ### Resultado detallado de la ejecución en BigQuery
 
 | Control | Valor |
-| :--- | :---: |
+| --- | --- |
 | `01 filas en el bruto` | 4243 |
 | `02 filas en el staging` | 4243 |
 | `03 T1: id_fila nulos` | 0 |
@@ -110,3 +110,43 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 
 3. **Si quitaras el recorte de caracteres (`SUBSTR`) de la regla T2, o si mañana la API del ColCERT enviara en `divipola_departamento` un texto como `"Sin información"` o `"No reporta"`, ¿qué pasaría con esos registros en tu vista de staging y cómo lo detectarías con tus cifras de control?**
    - **Respuesta:** Los registros quedarían como nulo en la base de datos, en las cifras de control aparecerían como datos nulos en los controles `05, 06, 07 y 08` donde los controles `05 y 07` entregan 0 (cero) nulos y los controles `06 y 08` entregan los nulos debido al error que se genera.
+
+## Mi indicador (S6)
+**Pregunta:** ¿Qué tipos de entidad concentran los ciberincidentes de mayor importancia en Colombia y cuál es el tipo de ataque predominante en cada uno?
+
+**Una fila del staging =** Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT · **Llave:** `id_fila` (`socrata_id`)
+
+**H1:** Si una llave se repite, se queda el primer registro ordenado por `id_fila` (`ROW_NUMBER() OVER (PARTITION BY id_fila ORDER BY id_fila) = 1`). Como cada fila ya tiene un `id_fila` único, se conservan las 4,243 filas sin descartar ninguna.
+
+| Control | Esperaba | Salió | ¿Cuadra? |
+| :--- | :---: | :---: | :---: |
+| **Llaves distintas = filas con `n_copia = 1`** | Iguales (`4243 = 4243`) | `4243 = 4243` | Sí |
+| **Filas que entran al indicador** | `1739` (incidentes `'Grave'` y `'Muy Grave'`) | `1739` | Sí |
+
+**Resultado:**
+| control | valor |
+| :--- | :---: |
+| 01 filas en el staging | 4243 |
+| 02 llaves distintas | 4243 |
+| 03 filas con n_copia = 1 | 4243 |
+| 04 filas que entran al indicador | 1739 |
+
+## Mi hecho (S6)
+
+* **Una fila de `mart.fct_incidentes` =** Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT (`id_fila`).
+* **Filas del staging → filas del hecho:** `4243 → 4243` (sin descartes porque `id_fila` es único desde origen).
+* **Comprobación de granularidad en el hecho (`llaves = filas`):** `4243 = 4243`
+* **El indicador desde el hecho = el de la consulta:** Sí (`1739` incidentes de mayor importancia, con exactamente los mismos conteos por grupo).
+
+## Mi consulta en 3 respuestas (S6)
+
+**Consulta:** `sql/indicador_1.sql`
+
+1. **En tus controles del Indicador 1, los controles `01`, `02` y `03` dan exactamente `4243`, mientras que el control `04` (`filas que entran al indicador`) da `1739`. ¿Por qué hay una diferencia de `2504` registros entre el control `03` y el control `04`, y qué te garantiza que la suma de la columna `indicador` en tu consulta final dé exactamente `1739`?**
+  - **Respuesta:** Los controles `01`, `02` y `03` evalúan la totalidad del dataset limpio en staging (`4243` incidentes únicos), mientras que el control `04` aplica el filtro `LOWER(TRIM(importancia)) IN ('grave', 'muy grave')`, dejando únicamente los `1739` incidentes de mayor importancia y excluyendo los `2504` incidentes de importancia `'Menor'`. La suma de la columna `indicador` garantiza dar exactamente `1739` porque el `GROUP BY` particiona esas mismas `1739` filas sin descartar ninguna (el conteo `COUNT(*)` incluye todos los registros del grupo sin omitir nulos), lo cual además se valida directamente en la consulta mediante la columna de ventana `SUM(COUNT(*)) OVER ()`.
+
+2. **En tu regla `H1` definiste `PARTITION BY id_fila ORDER BY id_fila` para quedarte con `n_copia = 1`. Si mañana el portal de datos abiertos del ColCERT actualizara un incidente existente y en tu tabla de staging quedaran dos filas con el mismo `id_fila` (una con `importancia = 'Grave'` y otra corregida a `'Muy Grave'`), ¿qué riesgo tendría tu ordenamiento actual (`ORDER BY id_fila`) y por qué columna de tu tabla deberías ordenar para garantizar que te quedas con la versión más reciente o confiable?**
+  - **Respuesta:** Si existen dos filas con el mismo `id_fila`, ordenar por `id_fila` genera un empate y BigQuery seleccionará una de las dos filas de forma no determinista (arbitraria), corriendo el riesgo de conservar el registro desactualizado (`'Grave'`) y descartar la corrección (`'Muy Grave'`). Para garantizar que siempre se conserve la versión más reciente en el staging, se debe ordenar de forma descendente por la columna `archivo_origen` (`ORDER BY archivo_origen DESC`), ya que su nombre incorpora la fecha y hora exacta de extracción (`agi2-ekag_YYYY-MM-DD_HHMMSS.json`), o incorporar desde la capa `bruto` el metadato técnico `socrata_updated_at DESC`.
+
+3. **Tu Indicador 1 muestra que en 2026 el sector Privado concentra 136 incidentes de Phishing de alta importancia, mientras que en el orden Territorial el sector Planeación concentra 29 de Compromiso de Cuenta sin Privilegios. ¿Qué limitaciones tiene este indicador respecto al tamaño o exposición de cada sector y qué información adicional (que no está en tu consulta) necesitarías para saber si un sector realmente tiene peor seguridad que otro?**
+  - **Respuesta:** Este indicador mide frecuencias absolutas, pero no muestra cuántas empresas o entidades activas integran cada sector ni el tamaño de su superficie digital expuesta, por lo que no permite calcular una tasa de incidencia proporcional. Además, refleja únicamente los casos reportados y gestionados por el ColCERT, lo cual puede estar influido por diferencias en la madurez de detección y cultura de reporte de cada sector (un sector con más reportes puede simplemente monitorear mejor que otro con subregistro). Para evaluar qué sector tiene realmente mayor riesgo o peor postura de seguridad, se necesitaría cruzar estos datos con el censo total de entidades por sector en Colombia (información ausente en el dataset por su carácter anonimizado y agregado).
