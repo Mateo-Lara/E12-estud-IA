@@ -169,3 +169,25 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 | **Oportunidad:** días desde el último incidente registrado hasta hoy | `≤ 30` | La ficha técnica y el ciclo de publicación del ColCERT reflejan cortes mensuales/quincenales (≤ 30 días de rezago) | `22` | **OK** |
 
 **Lo vi fallar:** cambié los días en Oportunidad por 15  días que dice la fecha de actualización y el control 4. Oportunidad dió >15 (**REVISAR**).
+
+### Mi dimensión (S7)
+
+| Dimensión | Una fila es | Clave | Filas |
+| :--- | :--- | :--- | :---: |
+| `mart.dim_tipo_incidente` | Una categoría única de ciberataque o incidente gestionado por el ColCERT | `tipo_de_incidente` | `27` |
+
+## Modelo (S7)
+
+* **Una fila de `mart.dim_tipo_incidente` =** Una categoría única de ciberataque o incidente gestionado por el ColCERT (`27` categorías en total).
+* **Clave y regla:** `tipo_de_incidente` (clave única sin repeticiones; texto estandarizado con `TRIM` desde `staging.stg_agi2_ekag` para asegurar integridad referencial $N:1$ con `mart.fct_incidentes`).
+
+| Control | Valor | ¿Es lo esperado? |
+| :--- | :---: | :---: |
+| `01 filas en el hecho` | `4243` | Sí |
+| `02 claves repetidas en la dimension` | `0` | Sí |
+| `03 filas del hecho sin dimension` | `0` | Sí |
+| `04 filas despues del JOIN` | `4243` | Sí |
+| `05 suma antes del JOIN (incidentes graves)` | `1739` | Sí |
+| `06 suma despues del JOIN (incidentes graves)` | `1739` | Sí |
+
+* **¿El indicador desde el mart = el de la S6?:** Sí (los mismos grupos y conteos exactos, sumando `1739` incidentes de mayor importancia).
