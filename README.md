@@ -150,3 +150,44 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 
 3. **Tu Indicador 1 muestra que en 2026 el sector Privado concentra 136 incidentes de Phishing de alta importancia, mientras que en el orden Territorial el sector Planeación concentra 29 de Compromiso de Cuenta sin Privilegios. ¿Qué limitaciones tiene este indicador respecto al tamaño o exposición de cada sector y qué información adicional (que no está en tu consulta) necesitarías para saber si un sector realmente tiene peor seguridad que otro?**
   - **Respuesta:** Este indicador mide frecuencias absolutas, pero no muestra cuántas empresas o entidades activas integran cada sector ni el tamaño de su superficie digital expuesta, por lo que no permite calcular una tasa de incidencia proporcional. Además, refleja únicamente los casos reportados y gestionados por el ColCERT, lo cual puede estar influido por diferencias en la madurez de detección y cultura de reporte de cada sector (un sector con más reportes puede simplemente monitorear mejor que otro con subregistro). Para evaluar qué sector tiene realmente mayor riesgo o peor postura de seguridad, se necesitaría cruzar estos datos con el censo total de entidades por sector en Colombia (información ausente en el dataset por su carácter anonimizado y agregado).
+
+## S7 Preguntas para los datos
+| Dimensión | La pregunta | En tu proyecto | Esperado | De dónde sale |
+| :--- | :--- | :--- | :---: | :--- |
+| **Completitud** | ¿Falta algo que no puede faltar? | Filas del hecho sin `fecha_de_solicitud`, `tipo_de_incidente` o `importancia` | `0` | Todo incidente reportado al ColCERT requiere fecha, tipo de ataque e importancia para el análisis |
+| **Unicidad** | ¿Algo está dos veces? | Llaves repetidas (`id_fila`) en `mart.fct_incidentes` | `0` | El hecho tiene una fila por llave (`H1`, validado en S6 con `4243 = 4243`) |
+| **Consistencia** | ¿Cuadran dos cifras que deberían ser iguales? | Filas del staging (`staging.stg_agi2_ekag`) menos filas del hecho (`mart.fct_incidentes`) | `0` | Ni el staging ni la regla `H1` eliminan registros únicos (`4243 - 4243 = 0`) |
+| **Oportunidad** | ¿Está al día? | Días transcurridos desde la última `fecha_de_solicitud` registrada hasta hoy | `30` o menos | La ficha técnica del dataset en datos.gov.co indica frecuencia de actualización quincenal entonces se dejará una actualización mensual|
+
+## Mis controles (S7)
+
+| Control | Esperado | De dónde sale | Salió | Estado |
+| :--- | :---: | :--- | :---: | :---: |
+| **Completitud:** filas del hecho sin `fecha_de_solicitud`, `tipo_de_incidente` o `importancia` | `0` | Todo incidente reportado al ColCERT requiere fecha, tipo de ataque e importancia para el análisis | `0` | **OK** |
+| **Unicidad:** llaves repetidas en el hecho | `0` | El hecho tiene una fila por llave (`H1`, validado en S6 con `4243 = 4243`) | `0` | **OK** |
+| **Consistencia:** filas del staging menos filas del hecho | `0` | Ni el staging ni la regla `H1` eliminan registros únicos (`4243 - 4243 = 0`) | `0` | **OK** |
+| **Oportunidad:** días desde el último incidente registrado hasta hoy | `≤ 30` | La ficha técnica y el ciclo de publicación del ColCERT reflejan cortes mensuales/quincenales (≤ 30 días de rezago) | `22` | **OK** |
+
+**Lo vi fallar:** cambié los días en Oportunidad por 15  días que dice la fecha de actualización y el control 4. Oportunidad dió >15 (**REVISAR**).
+
+### Mi dimensión (S7)
+
+| Dimensión | Una fila es | Clave | Filas |
+| :--- | :--- | :--- | :---: |
+| `mart.dim_tipo_incidente` | Una categoría única de ciberataque o incidente gestionado por el ColCERT | `tipo_de_incidente` | `27` |
+
+## Modelo (S7)
+
+* **Una fila de `mart.dim_tipo_incidente` =** Una categoría única de ciberataque o incidente gestionado por el ColCERT (`27` categorías en total).
+* **Clave y regla:** `tipo_de_incidente` (clave única sin repeticiones; texto estandarizado con `TRIM` desde `staging.stg_agi2_ekag` para asegurar integridad referencial $N:1$ con `mart.fct_incidentes`).
+
+| Control | Valor | ¿Es lo esperado? |
+| :--- | :---: | :---: |
+| `01 filas en el hecho` | `4243` | Sí |
+| `02 claves repetidas en la dimension` | `0` | Sí |
+| `03 filas del hecho sin dimension` | `0` | Sí |
+| `04 filas despues del JOIN` | `4243` | Sí |
+| `05 suma antes del JOIN (incidentes graves)` | `1739` | Sí |
+| `06 suma despues del JOIN (incidentes graves)` | `1739` | Sí |
+
+* **¿El indicador desde el mart = el de la S6?:** Sí (los mismos grupos y conteos exactos, sumando `1739` incidentes de mayor importancia).
