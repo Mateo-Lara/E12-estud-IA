@@ -1,4 +1,4 @@
-# Nombre del proyecto
+# Análisis de Ciberincidentes de Alta Importancia en Colombia (ColCERT)
 
 Equipo E__12 · Análisis de Datos Intermedio · Estud-IA (Capa 2)
 
@@ -13,7 +13,7 @@ Equipo E__12 · Análisis de Datos Intermedio · Estud-IA (Capa 2)
 | Campo que la identifica | No existe un campo de llave primaria en el esquema público (9 columnas). Se debe usar el identificador interno de fila de Socrata (:id vía API, consultando $select=:id). | 
 | Cada cuánto se actualiza | Quincenalmente. | 
 | Dato a confirmar | Confirmar los valores exactos de dominio (catálogo de categorías) de las columnas importancia (ej. Alta, Media, Baja según Resolución 500 de 2021), orden_de_la_entidad y clasificaci_n_taxonom_a mediante una consulta GROUP BY al endpoint para validar que no existan nulos, duplicados ortográficos o variaciones de mayúsculas/minúsculas. | 
-| Tres indicadores | 1. Porcentaje de incidentes de importancia crítica/alta sobre el total de incidentes por sector (% Incidentes Críticos por Sector). · 2. Tasa de variación quincenal de incidentes por tipo de ataque (Variación % Quincenal por Tipo de Incidente). · 3. Índice de concentración territorial (% de incidentes por Región / Departamento frente al total nacional). |
+| Tres indicadores | 1. Conteo de incidentes de mayor importancia (`Grave` y `Muy Grave`) por orden de entidad, sector y tipo de ataque (`sql/indicador_1.sql`). · 2. Tasa de variación quincenal de incidentes por tipo de ataque (Variación % Quincenal por Tipo de Incidente). · 3. Índice de concentración territorial (% de incidentes por Región / Departamento frente al total nacional). |
 | Terminó bien si… | Al consumir el API, el tablero cruza sin errores de nulos o categorías duplicadas las 4243 filas vigentes y responde en una sola vista qué sector lidera los incidentes de mayor importancia y cuál es su vector de ataque principal (Sí / No verificable por cualquier revisor). | 
 | No vamos a construir | Trazabilidad por entidad específica (los registros están anonimizados a nivel de sector y orden de entidad). | 
 
@@ -30,7 +30,10 @@ Equipo E__12 · Análisis de Datos Intermedio · Estud-IA (Capa 2)
 
 | Fecha | Decisión | Por qué |
 |---|---|---|
-| | | |
+| 2026-11-26 | Usar `socrata_id` (renombrado a `id_fila`) como llave primaria del modelo y aplicar deduplicación `H1` con `ROW_NUMBER()`. | El esquema público de 9 columnas no incluye llave primaria; `id_fila` garantiza conservar las `4,243` filas sin perder incidentes distintos ocurridos el mismo día y sector. |
+| 2026-12-03 | Acotar el Indicador 1 al conteo absoluto de incidentes clasificados como `'Grave'` y `'Muy Grave'` (`1,739` registros). | Permite responder directamente qué órdenes y sectores concentran los incidentes críticos (`S6`) y aplicar validación estadística para conteos discretos (`Método A` en `S8`). |
+| 2026-12-08 | Modelar el esquema en estrella con una única tabla de dimensión (`mart.dim_tipo_incidente`, `27` filas) cruzada contra `mart.fct_incidentes`. | Evita llaves compuestas o duplicidades en el `JOIN` y mantiene exacta la granularidad de `4,243` filas totales y `1,739` incidentes graves (`S7`). |
+| 2026-12-09 | Excluir los años `2019` (10 meses), `2021` (11 meses) y `2026` (11 meses al `2026-11-11`) de las comparaciones interanuales y comparar únicamente años completos de 12 meses (`2024` vs. `2025`). | Comparar un año parcial contra un año completo sesga la variación porcentual y genera falsos descensos o aumentos (`S8`). |
 
 ## Reglas del repositorio
 
@@ -103,7 +106,7 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 **Consulta:** `sql/stg_agi2_ekag.sql`
 
 1. **Los controles 01, 02 y 04 dan exactamente 4243 y el control 03 da 0. ¿Qué demuestra esta combinación de cifras sobre la calidad y la granularidad de los datos que cargaste al staging?**
-   - **Respuesta:** Esto se debe a que los controles 01, 02 y 04 son de búsqueda los controles `01 y 02` cuentan todas las filas de la base de datos, mientras el control `04` cuenta los id distintos, esto es correcto debido a que los id deben ser diferentes cada uno y por eso ellos 3 tienen los mismos resultados, mientras el control `03` está buscando los id nulos, como en la base de datos todas las filas tienen un id único, entonces marca que tiene 0 (cero) nulos.
+  - **Respuesta:** Los controles `01` y `02` verifican el conteo total de filas en la base de datos (`bruto` y `staging`), mientras el control `04` cuenta los `id_fila` distintos; esto demuestra que cada registro tiene un identificador único sin duplicados y por eso los tres arrojan `4243`. Por su parte, el control `03` busca los `id_fila` nulos y arroja `0`, confirmando integridad completa en la llave primaria.
 
 2. **En la regla T2 recortaste los primeros 10 caracteres de `fecha_de_solicitud` antes de usar `SAFE_CAST(... AS DATE)`, y en T3 convertiste `divipola_departamento` a número con `SAFE_CAST` en lugar de dejarlo como texto. ¿Por qué son necesarias estas dos transformaciones para responder la pregunta de negocio de tu proyecto?**
    - **Respuesta:** Estas son transformaciones necesarias para el análisis de datos y la creación del tablero, estando el texto no se reconocerían bien y no dejaría realizar los filtros correctamente como incidentes por año o por departamento.
@@ -191,3 +194,60 @@ Archivo: `sql/stg_agi2_ekag.sql` (vista `staging.stg_agi2_ekag`).
 | `06 suma despues del JOIN (incidentes graves)` | `1739` | Sí |
 
 * **¿El indicador desde el mart = el de la S6?:** Sí (los mismos grupos y conteos exactos, sumando `1739` incidentes de mayor importancia).
+
+## Mis hallazgos y validación estadística (S8)
+
+### 1. Cobertura temporal del dataset (`mart.fct_incidentes`)
+
+Para evitar sesgos al comparar años incompletos contra años completos, se verificaron los meses con datos por cada año (`2019` a `2026`):
+
+| Año | Meses con datos | Primera fecha | Última fecha | Filas totales | Filas indicador (`Grave`/`Muy Grave`) | Estado del periodo |
+| :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `2019` | `10` | `2019-03-22` | `2019-12-23` | `59` | `15` | Incompleto |
+| `2020` | `12` | `2020-01-05` | `2020-12-01` | `259` | `181` | **Completo** |
+| `2021` | `11` | `2021-02-01` | `2021-12-23` | `325` | `105` | Incompleto |
+| `2022` | `12` | `2022-01-12` | `2022-12-29` | `306` | `165` | **Completo** |
+| `2023` | `12` | `2023-01-03` | `2023-12-31` | `579` | `290` | **Completo** |
+| `2024` | `12` | `2024-01-17` | `2024-12-31` | `1425` | `193` | **Completo** |
+| `2025` | `12` | `2025-01-10` | `2025-12-31` | `701` | `227` | **Completo** |
+| `2026` | `11` | `2026-01-30` | `2026-11-11` | `589` | `563` | Incompleto (corte parcial) |
+
+---
+
+### 2. Resultados de los hallazgos (`2024` vs. `2025` — años completos)
+
+| Hallazgo | Script SQL | Segmento evaluado (Incidentes Graves y Muy Graves) | 2024 (`antes`) | 2025 (`despues`) | Cambio | Cambio (%) |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| **Hallazgo 1** | `sql/hallazgo_1.sql` | Orden `Privada` · Sector `Privado` · `Phishing` | `2` | `1` | `-1` | `-50.0%` |
+| **Hallazgo 2** | `sql/hallazgo_2.sql` | Orden `Territorial` · Todos los sectores · `Sistema Vulnerable` | `1` | `25` | `+24` | `+2400.0%` |
+
+---
+
+### 3. Prueba de confianza: Método A — Conteo de casos (`sql/confianza_hallazgos.sql`)
+
+Al evaluar conteos discretos de incidentes, se compara el cambio absoluto ($|n - n_{\text{antes}}|$) contra la variación normal esperada ($2 \times \sqrt{n + n_{\text{antes}}}$) a lo largo de los años completos (`2020`, `2022`, `2023`, `2024` y `2025`):
+
+| Hallazgo | Año | `n_antes` | `n` | Cambio | Variación normal | Lectura |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Hallazgo 1:** Privada · Privado · `Phishing` | `2022` | `0` | `0` | `0` | `0.0` | dentro de lo normal |
+| **Hallazgo 1:** Privada · Privado · `Phishing` | `2023` | `0` | `3` | `+3` | `3.5` | dentro de lo normal |
+| **Hallazgo 1:** Privada · Privado · `Phishing` | `2024` | `3` | `2` | `-1` | `4.5` | dentro de lo normal |
+| **Hallazgo 1:** Privada · Privado · `Phishing` | `2025` | `2` | `1` | `-1` | `3.5` | **dentro de lo normal** |
+| **Hallazgo 2:** Territorial · `Sistema Vulnerable` | `2022` | `0` | `7` | `+7` | `5.3` | más que lo normal |
+| **Hallazgo 2:** Territorial · `Sistema Vulnerable` | `2023` | `7` | `18` | `+11` | `10.0` | más que lo normal |
+| **Hallazgo 2:** Territorial · `Sistema Vulnerable` | `2024` | `18` | `1` | `-17` | `8.7` | más que lo normal |
+| **Hallazgo 2:** Territorial · `Sistema Vulnerable` | `2025` | `1` | `25` | `+24` | `10.2` | **más que lo normal** |
+
+## Mi conclusión (S8)
+
+**Población y periodo:** Incidentes de ciberseguridad clasificados como **Grave** o **Muy Grave** reportados y gestionados por el ColCERT en Colombia (`1,739` registros de un total de `4,243` en `mart.fct_incidentes`), cubriendo de `2019` a `2026` (periodos completos de 12 meses: `2020`, `2022`, `2023`, `2024` y `2025`; años incompletos excluidos de las comparaciones anuales: `2019` con 10 meses, `2021` con 11 meses y `2026` con 11 meses hasta el `2026-11-11`).
+
+**Hallazgo 1 (`sql/hallazgo_1.sql`):** En entidades de orden `Privada` (sector `Privado`), los incidentes de mayor importancia por `Phishing` pasaron de `2` en `2024` a `1` en `2025` (un cambio de `-1` incidente, equivalente a `-50.0%`).
+
+**Hallazgo 2 (`sql/hallazgo_2.sql`):** En entidades de orden `Territorial`, los incidentes de mayor importancia por `Sistema Vulnerable` pasaron de `1` en `2024` a `25` en `2025` (un cambio de `+24` incidentes, equivalente a `+2400.0%`).
+
+**¿Cuánto confiar?** Mi indicador es **un conteo de casos** (incidentes reportados). Usé el **Método A** ($2 \times \sqrt{n + n_{\text{antes}}}$) porque los conteos de eventos fluctúan entre periodos aunque se analice la base completa reportada al ColCERT. Resultado: en el **Hallazgo 1** el cambio de `-1` es **dentro de lo normal** (variación normal = `3.5`), mientras que en el **Hallazgo 2** el aumento de `+24` es **más que lo normal** (variación normal = `10.2`), confirmando un incremento estadísticamente significativo en las alertas territoriales de 2025.
+
+**Lo que no dice:** No mide los ciberataques que ocurren en Colombia y no son reportados al ColCERT (subregistro), no normaliza los conteos por el tamaño o cantidad de entidades de cada sector, no permite comparar directamente el corte parcial de `2026` contra años completos y no explica si el salto de `2025` se debe a más ataques reales o a mayor capacidad de detección y notificación.
+
+**Recomendación:** Para los equipos de respuesta a incidentes (CSIRT) y responsables de seguridad digital en entidades públicas territoriales, priorizar jornadas preventivas de gestión de vulnerabilidades y parches en infraestructura expuesta porque los incidentes graves por `Sistema Vulnerable` en el orden `Territorial` pasaron de `1` a `25` en `2025` (`+24`, más que lo normal). Antes de decidir la asignación presupuestal definitiva, verificar cuántos de los `136` incidentes graves de `Phishing` registrados en el corte parcial de `2026` en el sector `Privado` corresponden a campañas masivas únicas y cruzar los conteos con el número total de entidades activas por sector.
