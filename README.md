@@ -130,46 +130,7 @@ bq query --use_legacy_sql=false < sql/confianza_hallazgos.sql
 | 2026-12-08 | Modelar el esquema en estrella con una única tabla de dimensión (`mart.dim_tipo_incidente`, `27` filas) cruzada contra `mart.fct_incidentes`. | Evita llaves compuestas o duplicidades en el `JOIN` y mantiene exacta la granularidad de `4,243` filas totales y `1,739` incidentes graves (`S7`). |
 | 2026-12-09 | Excluir los años `2019` (10 meses), `2021` (11 meses) y `2026` (11 meses al `2026-11-11`) de las comparaciones interanuales y comparar únicamente años completos de 12 meses (`2024` vs. `2025`). | Comparar un año parcial contra un año completo sesga la variación porcentual y genera falsos descensos o aumentos (`S8`). |
 
-## Datos, permisos y reglas del repositorio
-
-**Datos y permisos:** fuente pública abierta de `datos.gov.co` (`agi2-ekag`); incidentes agregados y anonimizados por sector y orden de entidad: no tiene datos personales ni información sensible (Ley 1581 de 2012).
-
-**Es público:** nada de datos personales, contraseñas, tokens ni llaves. El `.env` y `data/` no se suben (ver `.gitignore`); `.env.example` dice qué variables hacen falta, sin valores.
-
 ---
-
-## Brief v1
-
-| Campo | Respuesta |
-|---|---|
-| Usuario y decisión | Director de Seguridad Digital decide qué órdenes de entidad (nacional, territorial o privado) priorizar para campañas de prevención, alertas tempranas y asignación de capacidad de respuesta, revisando el tablero quincenalmente (en línea con la actualización del dataset). | 
-| Pregunta | ¿Qué tipos de entidad concentran los ciberincidentes de mayor importancia en Colombia y cuál es el tipo de ataque predominante en cada uno? | 
-| Fuente con API | https://www.datos.gov.co/resource/agi2-ekag.json | 
-| Qué representa una fila | Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT. | 
-| Campo que la identifica | No existe un campo de llave primaria en el esquema público (9 columnas). Se debe usar el identificador interno de fila de Socrata (:id vía API, consultando $select=:id). | 
-| Cada cuánto se actualiza | Quincenalmente. | 
-| Dato a confirmar | Confirmar los valores exactos de dominio (catálogo de categorías) de las columnas importancia (ej. Alta, Media, Baja según Resolución 500 de 2021), orden_de_la_entidad y clasificaci_n_taxonom_a mediante una consulta GROUP BY al endpoint para validar que no existan nulos, duplicados ortográficos o variaciones de mayúsculas/minúsculas. | 
-| Tres indicadores | 1. Conteo de incidentes de mayor importancia (`Grave` y `Muy Grave`) por orden de entidad, sector y tipo de ataque (`sql/indicador_1.sql`). · 2. Tasa de variación quincenal de incidentes por tipo de ataque (Variación % Quincenal por Tipo de Incidente). · 3. Índice de concentración territorial (% de incidentes por Región / Departamento frente al total nacional). |
-| Terminó bien si… | Al consumir el API, el tablero cruza sin errores de nulos o categorías duplicadas las 4243 filas vigentes y responde en una sola vista qué sector lidera los incidentes de mayor importancia y cuál es su vector de ataque principal (Sí / No verificable por cualquier revisor). | 
-| No vamos a construir | Trazabilidad por entidad específica (los registros están anonimizados a nivel de sector y orden de entidad). | 
-
-## Contrato de datos
-
-- Una fila es: Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT en Colombia (un evento único en una fecha de solicitud, sector y ubicación determinados).
-- La identifica: El identificador interno de fila generado por la plataforma Socrata `socrata_id`
-- Si llega una fila repetida: Se aplica una operación de actualización (`upsert` o `MERGE`) tomando como referencia su `socrata_id`. Si el identificador ya existe en la base de destino, se actualiza el registro vigente con los valores más recientes sin duplicar la fila; si todas las 9 columnas de negocio son idénticas pero tienen distinto `socrata_id`, se conserva el registro como evento independiente (ya que dos incidentes distintos pueden ocurrir el mismo día, en el mismo sector, departamento y con la misma tipología).
-- Si falta un campo: Se aplica una regla de imputación controlada según la criticidad de la columna: 
-    - Si falta `fecha_de_solicitud` o `tipo_de_incidente`, se envía a revisión y se excluye de los indicadores principales
-    - Si falta un campo descriptivo o de clasificación (`sector`, `orden_de_la_entidad`, `regi_n`, `departamento`, `clasificaci_n_taxonom_a` o `importancia`), no se descarta la fila para no perder el conteo real de incidentes; se rellena con el valor estándar **"NO REPORTADO"** (y 0 o -1 en divipola_departamento) para que sea visible y filtrable en el tablero.
-
-## Bitácora de decisiones
-
-| Fecha | Decisión | Por qué |
-|---|---|---|
-| 2026-11-26 | Usar `socrata_id` (renombrado a `id_fila`) como llave primaria del modelo y aplicar deduplicación `H1` con `ROW_NUMBER()`. | El esquema público de 9 columnas no incluye llave primaria; `id_fila` garantiza conservar las `4,243` filas sin perder incidentes distintos ocurridos el mismo día y sector. |
-| 2026-12-03 | Acotar el Indicador 1 al conteo absoluto de incidentes clasificados como `'Grave'` y `'Muy Grave'` (`1,739` registros). | Permite responder directamente qué órdenes y sectores concentran los incidentes críticos (`S6`) y aplicar validación estadística para conteos discretos (`Método A` en `S8`). |
-| 2026-12-08 | Modelar el esquema en estrella con una única tabla de dimensión (`mart.dim_tipo_incidente`, `27` filas) cruzada contra `mart.fct_incidentes`. | Evita llaves compuestas o duplicidades en el `JOIN` y mantiene exacta la granularidad de `4,243` filas totales y `1,739` incidentes graves (`S7`). |
-| 2026-12-09 | Excluir los años `2019` (10 meses), `2021` (11 meses) y `2026` (11 meses al `2026-11-11`) de las comparaciones interanuales y comparar únicamente años completos de 12 meses (`2024` vs. `2025`). | Comparar un año parcial contra un año completo sesga la variación porcentual y genera falsos descensos o aumentos (`S8`). |
 
 ## Carga y staging
 
@@ -384,6 +345,7 @@ Al evaluar conteos discretos de incidentes, se compara el cambio absoluto ($|n -
 
 ## Reglas del repositorio
 
+- La fuente de datos es pública
 - Es público: nada de datos personales, contraseñas, tokens ni llaves.
 - Las credenciales van en un archivo `.env`, que Git ignora (ver `.gitignore`). `.env.example` muestra qué variables hacen falta, sin valores.
 - Cada commit explica en su mensaje qué se decidió y por qué.
