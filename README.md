@@ -1,21 +1,116 @@
-# Análisis de Ciberincidentes de Alta Importancia en Colombia (ColCERT)
+# Incidentes de ciberseguridad de alta importancia en Colombia: qué entidades los concentran y cómo cambian
 
-Equipo E__12 · Análisis de Datos Intermedio · Estud-IA (Capa 2)
+Equipo E__12 · Mateo Lara Aristizábal · Análisis de Datos Intermedio · Estud-IA (Capa 2) · Diciembre de 2026
 
-## Brief v1
+> **En cinco líneas**
+>
+> - **Para quién:** Director de Seguridad Digital que prioriza quincenalmente campañas de prevención y capacidad de respuesta.
+> - **Pregunta:** ¿Qué tipos de entidad concentran los ciberincidentes de mayor importancia en Colombia y cuál es el tipo de ataque predominante en cada uno?
+> - **Datos:** Gestión de Incidentes del ColCERT en datos.gov.co (`agi2-ekag`): 4.243 filas (1.739 clasificadas como `Grave` o `Muy Grave`).
+> - **Hallazgo:** Entre años completos (2024 y 2025), los incidentes graves por `Sistema Vulnerable` en entidades de orden `Territorial` pasaron de 1 a 25 (+24, más que lo normal), mientras que `Phishing` en orden `Privada` (sector `Privado`) pasó de 2 a 1 (-1, dentro de lo normal).
+> - **Límite:** Solo incluye incidentes reportados al ColCERT (no mide subregistro nacional ni el tamaño de cada sector) y excluye 2026 de las comparaciones anuales por tener corte parcial de 11 meses.
+
+## 1. El problema
 
 | Campo | Respuesta |
 |---|---|
-| Usuario y decisión | Director de Seguridad Digital decide qué órdenes de entidad (nacional, territorial o privado) priorizar para campañas de prevención, alertas tempranas y asignación de capacidad de respuesta, revisando el tablero quincenalmente (en línea con la actualización del dataset). | 
-| Pregunta | ¿Qué tipos de entidad concentran los ciberincidentes de mayor importancia en Colombia y cuál es el tipo de ataque predominante en cada uno? | 
-| Fuente con API | https://www.datos.gov.co/resource/agi2-ekag.json | 
-| Qué representa una fila | Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT. | 
-| Campo que la identifica | No existe un campo de llave primaria en el esquema público (9 columnas). Se debe usar el identificador interno de fila de Socrata (:id vía API, consultando $select=:id). | 
-| Cada cuánto se actualiza | Quincenalmente. | 
-| Dato a confirmar | Confirmar los valores exactos de dominio (catálogo de categorías) de las columnas importancia (ej. Alta, Media, Baja según Resolución 500 de 2021), orden_de_la_entidad y clasificaci_n_taxonom_a mediante una consulta GROUP BY al endpoint para validar que no existan nulos, duplicados ortográficos o variaciones de mayúsculas/minúsculas. | 
-| Tres indicadores | 1. Conteo de incidentes de mayor importancia (`Grave` y `Muy Grave`) por orden de entidad, sector y tipo de ataque (`sql/indicador_1.sql`). · 2. Tasa de variación quincenal de incidentes por tipo de ataque (Variación % Quincenal por Tipo de Incidente). · 3. Índice de concentración territorial (% de incidentes por Región / Departamento frente al total nacional). |
-| Terminó bien si… | Al consumir el API, el tablero cruza sin errores de nulos o categorías duplicadas las 4243 filas vigentes y responde en una sola vista qué sector lidera los incidentes de mayor importancia y cuál es su vector de ataque principal (Sí / No verificable por cualquier revisor). | 
-| No vamos a construir | Trazabilidad por entidad específica (los registros están anonimizados a nivel de sector y orden de entidad). | 
+| Usuario y decisión | Director de Seguridad Digital decide quincenalmente qué órdenes de entidad (Nacional, Territorial o Privada) priorizar para campañas de prevención, alertas tempranas y asignación de capacidad de respuesta |
+| Pregunta | ¿Qué tipos de entidad concentran los ciberincidentes de mayor importancia (`Grave` y `Muy Grave`) en Colombia (2019–2026) y cuál es el tipo de ataque predominante en cada uno? |
+| No vamos a construir | Trazabilidad por entidad específica (los registros son anonimizados a nivel de orden y sector) ni tasas proporcionales por tamaño de sector |
+
+## 2. La fuente
+
+| Campo | Respuesta |
+|---|---|
+| Fuente | ColCERT Gestión de Incidentes · ficha: `datos.gov.co/d/agi2-ekag` · API: `https://www.datos.gov.co/resource/agi2-ekag.json` |
+| Una fila es | Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT en Colombia |
+| Llave | `id_fila` (proveniente de `socrata_id` / `:id` interno de Socrata) |
+| Actualización | Quincenal, según la ficha (último periodo en el corte: 11 de noviembre de 2026) |
+| Cifra de control | Esperadas 4.243 = traídas 4.243 (`conteos.csv`, corrida del 26 nov) |
+
+## 3. Cómo repetirlo
+
+En Cloud Shell, dentro del repositorio (cuenta de Google con BigQuery en zona de pruebas; no hay nada que instalar):
+
+```
+bash
+cp .env.example .env
+# En .env: API_URL=[https://www.datos.gov.co/resource/agi2-ekag.json](https://www.datos.gov.co/resource/agi2-ekag.json)
+python3 extraer.py
+python3 preparar_carga.py
+# La primera vez: bq mk --dataset --location=US bruto (y staging, mart)
+bq load --replace --source_format=NEWLINE_DELIMITED_JSON \
+  bruto.agi2_ekag data/bq/agi2-ekag.ndjson data/bq/agi2-ekag_esquema.json
+bq query --use_legacy_sql=false < sql/stg_agi2_ekag.sql
+bq query --use_legacy_sql=false < sql/controles_stg.sql
+bq query --use_legacy_sql=false < sql/indicador_1.sql
+bq query --use_legacy_sql=false < sql/dim_tipo_incidente.sql
+bq query --use_legacy_sql=false < sql/controles.sql
+bq query --use_legacy_sql=false < sql/controles_mart.sql
+bq query --use_legacy_sql=false < sql/indicador_1_mart.sql
+bq query --use_legacy_sql=false < sql/hallazgo_1.sql
+bq query --use_legacy_sql=false < sql/hallazgo_2.sql
+bq query --use_legacy_sql=false < sql/confianza_hallazgos.sql
+```
+
+**Qué debería salir:** `conteos.csv` con esperadas = traídas = 4.243; bruto 4.243; hecho 4.243; dimensión 27; los 4 controles en OK; indicador: 1.739 incidentes graves; hallazgo 1: 2 → 1 (-50,0 %, dentro de lo normal); hallazgo 2: 1 → 25 (+2400,0 %, más que lo normal). Si la API ya publicó cortes nuevos, las filas pueden ser más: la cifra de control es que esperadas = traídas.
+
+## 4. La cadena
+
+`API` → `data/raw` (Cloud Shell) → `bruto.agi2_ekag` → `staging.stg_agi2_ekag` (vista) → `mart.fct_incidentes` (tabla) + `mart.dim_tipo_incidente` (tabla) → indicador
+
+| Capa | Tabla | Filas | Archivo |
+|---|---|---:|---|
+| Bruto | `bruto.agi2_ekag` | 4.243 | `preparar_carga.py` |
+| Staging | `staging.stg_agi2_ekag` | 4.243 | `sql/stg_agi2_ekag.sql` |
+| Hecho | `mart.fct_incidentes` | 4.243 | `sql/indicador_1.sql` |
+| Dimensión | `mart.dim_tipo_incidente` | 27 | `sql/dim_tipo_incidente.sql` |
+
+**Reglas:** `T1`, renombra `socrata_id` a `id_fila` (`0` nulos; `4.243` distintos) · `T2`, recorta los primeros 10 caracteres de `fecha_de_solicitud` y convierte a `DATE` con `SAFE_CAST` (`0` nulos) · `T3`, convierte `divipola_departamento` a `INT64` con `SAFE_CAST` (`0` nulos) · `T4` y `T5`, estandarizan `regi_n` a `region` (`8` valores) y `clasificaci_n_taxonom_a` a `clasificacion` (`12` valores) · `H1`, deja una fila por `id_fila` con `ROW_NUMBER()` (`4.243` → `4.243`; `0` filas repetidas).
+
+**Diccionario del hecho** (`mart.fct_incidentes`, las columnas que usa el indicador):
+
+| Columna | Tipo | Qué es |
+|---|---|---|
+| `id_fila`, `archivo_origen` | `STRING` | Linaje: la llave única de la fila en Socrata (`socrata_id`) y el archivo bruto de donde salió |
+| `fecha_de_solicitud` | `DATE` | Fecha en que se reportó el incidente ante el ColCERT |
+| `orden_de_la_entidad` | `STRING` | Nivel institucional de la entidad (`Nacional`, `Territorial`, `Privada`) |
+| `sector` | `STRING` | Sector económico o administrativo de la entidad afectada |
+| `tipo_de_incidente` | `STRING` | Categoría del ataque (llave foránea hacia `mart.dim_tipo_incidente`, 27 categorías) |
+| `importancia` | `STRING` | Severidad del incidente (`Muy Grave`, `Grave`, `Menor`; el indicador filtra las dos primeras: `1.739` filas) |
+
+## 5. Calidad
+
+| Control | Esperado | De dónde sale | Salió | Estado |
+|---|---:|---|---:|---|
+| Completitud: filas del hecho sin `fecha_de_solicitud`, `tipo_de_incidente` o `importancia` | 0 | Todo incidente reportado requiere fecha, tipo de ataque e importancia | 0 | OK |
+| Unicidad: llaves repetidas (`id_fila`) en el hecho | 0 | Una fila por incidente único (`H1`, validado con 4.243 = 4.243) | 0 | OK |
+| Consistencia: filas del staging - hecho | 0 | Ni el staging ni `H1` quitan filas únicas (4.243 - 4.243 = 0) | 0 | OK |
+| Oportunidad: días desde el último incidente registrado hasta hoy | ≤ 30 | La ficha: quincenal (umbral operativo mensual de publicación) | 22 | OK |
+
+**Lo vi fallar:** cambié el umbral de oportunidad a 15 días (según la frecuencia teórica de la ficha) y el control 04 de oportunidad dio 22 > 15, **REVISAR**.
+
+**Límites de calidad conocidos:** los años 2019 (10 meses), 2021 (11 meses) y 2026 (11 meses hasta el 11 de noviembre) tienen meses incompletos; el modelo en estrella (`sql/controles_mart.sql`) tiene 0 claves repetidas en `mart.dim_tipo_incidente` (27 categorías) y 0 filas del hecho sin dimensión.
+
+## 6. Conclusión
+
+**Hallazgo 1 (`sql/hallazgo_1.sql`):** en entidades de orden `Privada` (sector `Privado`), los incidentes de mayor importancia (`Grave` y `Muy Grave`) por `Phishing` pasaron de 2 en 2024 a 1 en 2025: -50,0 % (-1 incidente).
+
+**Hallazgo 2 (`sql/hallazgo_2.sql`):** en entidades de orden `Territorial`, los incidentes de mayor importancia por `Sistema Vulnerable` pasaron de 1 en 2024 a 25 en 2025: +2400,0 % (+24 incidentes).
+
+**¿Cuánto confiar?** Es un conteo de casos, por lo que se aplicó el Método A (`2 × √(n + n_antes)`, en `sql/confianza_hallazgos.sql`) comparando solo años completos (2020, 2022, 2023, 2024 y 2025). El cambio del Hallazgo 1 (-1 frente a una variación normal de 3,5) está **dentro de lo normal**, mientras que el repunte del Hallazgo 2 (+24 frente a una variación normal de 10,2) es **más que lo normal**.
+
+**Lo que no dice:** no mide los ciberataques ocurridos en Colombia que no son reportados al ColCERT (subregistro); no normaliza por la cantidad de entidades activas de cada sector; no permite comparar el corte parcial de 2026 (11 meses) contra años completos; no dice por qué aumentaron los reportes en 2025.
+
+**Recomendación:** Para el Director de Seguridad Digital y los equipos CSIRT territoriales, priorizar jornadas preventivas de gestión de vulnerabilidades y parches en infraestructura pública regional, porque los incidentes graves por `Sistema Vulnerable` en el orden `Territorial` pasaron de 1 a 25 en 2025 (+24, más que lo normal). Antes de decidir la asignación presupuestal definitiva, verificar cuántos de los 136 incidentes graves de `Phishing` en el sector `Privado` durante el corte parcial de 2026 corresponden a una misma campaña masiva y cruzar los conteos con el censo de entidades por sector. 
+
+## 7. Qué sigue
+
+**Mejora siguiente:** traer el censo o directorio oficial de entidades activas por sector y orden en Colombia para expresar los incidentes como tasas por cada 1.000 entidades (y no solo conteos absolutos).
+
+**Lo que no alcanzamos:** la ingesta incremental automática programada cada 15 días (orquestación vía GitHub Actions / Cloud Scheduler con `MERGE` por `id_fila`) quedó definida en el contrato de datos, pero la ejecución actual corre manualmente desde Cloud Shell.
+
+## Anexo: el camino del curso
 
 ## Contrato de datos
 
@@ -35,11 +130,46 @@ Equipo E__12 · Análisis de Datos Intermedio · Estud-IA (Capa 2)
 | 2026-12-08 | Modelar el esquema en estrella con una única tabla de dimensión (`mart.dim_tipo_incidente`, `27` filas) cruzada contra `mart.fct_incidentes`. | Evita llaves compuestas o duplicidades en el `JOIN` y mantiene exacta la granularidad de `4,243` filas totales y `1,739` incidentes graves (`S7`). |
 | 2026-12-09 | Excluir los años `2019` (10 meses), `2021` (11 meses) y `2026` (11 meses al `2026-11-11`) de las comparaciones interanuales y comparar únicamente años completos de 12 meses (`2024` vs. `2025`). | Comparar un año parcial contra un año completo sesga la variación porcentual y genera falsos descensos o aumentos (`S8`). |
 
-## Reglas del repositorio
+## Datos, permisos y reglas del repositorio
 
-- Es público: nada de datos personales, contraseñas, tokens ni llaves.
-- Las credenciales van en un archivo `.env`, que Git ignora (ver `.gitignore`). `.env.example` muestra qué variables hacen falta, sin valores.
-- Cada commit explica en su mensaje qué se decidió y por qué.
+**Datos y permisos:** fuente pública abierta de `datos.gov.co` (`agi2-ekag`); incidentes agregados y anonimizados por sector y orden de entidad: no tiene datos personales ni información sensible (Ley 1581 de 2012).
+
+**Es público:** nada de datos personales, contraseñas, tokens ni llaves. El `.env` y `data/` no se suben (ver `.gitignore`); `.env.example` dice qué variables hacen falta, sin valores.
+
+---
+
+## Brief v1
+
+| Campo | Respuesta |
+|---|---|
+| Usuario y decisión | Director de Seguridad Digital decide qué órdenes de entidad (nacional, territorial o privado) priorizar para campañas de prevención, alertas tempranas y asignación de capacidad de respuesta, revisando el tablero quincenalmente (en línea con la actualización del dataset). | 
+| Pregunta | ¿Qué tipos de entidad concentran los ciberincidentes de mayor importancia en Colombia y cuál es el tipo de ataque predominante en cada uno? | 
+| Fuente con API | https://www.datos.gov.co/resource/agi2-ekag.json | 
+| Qué representa una fila | Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT. | 
+| Campo que la identifica | No existe un campo de llave primaria en el esquema público (9 columnas). Se debe usar el identificador interno de fila de Socrata (:id vía API, consultando $select=:id). | 
+| Cada cuánto se actualiza | Quincenalmente. | 
+| Dato a confirmar | Confirmar los valores exactos de dominio (catálogo de categorías) de las columnas importancia (ej. Alta, Media, Baja según Resolución 500 de 2021), orden_de_la_entidad y clasificaci_n_taxonom_a mediante una consulta GROUP BY al endpoint para validar que no existan nulos, duplicados ortográficos o variaciones de mayúsculas/minúsculas. | 
+| Tres indicadores | 1. Conteo de incidentes de mayor importancia (`Grave` y `Muy Grave`) por orden de entidad, sector y tipo de ataque (`sql/indicador_1.sql`). · 2. Tasa de variación quincenal de incidentes por tipo de ataque (Variación % Quincenal por Tipo de Incidente). · 3. Índice de concentración territorial (% de incidentes por Región / Departamento frente al total nacional). |
+| Terminó bien si… | Al consumir el API, el tablero cruza sin errores de nulos o categorías duplicadas las 4243 filas vigentes y responde en una sola vista qué sector lidera los incidentes de mayor importancia y cuál es su vector de ataque principal (Sí / No verificable por cualquier revisor). | 
+| No vamos a construir | Trazabilidad por entidad específica (los registros están anonimizados a nivel de sector y orden de entidad). | 
+
+## Contrato de datos
+
+- Una fila es: Un incidente de ciberseguridad individual reportado, validado y gestionado por el ColCERT en Colombia (un evento único en una fecha de solicitud, sector y ubicación determinados).
+- La identifica: El identificador interno de fila generado por la plataforma Socrata `socrata_id`
+- Si llega una fila repetida: Se aplica una operación de actualización (`upsert` o `MERGE`) tomando como referencia su `socrata_id`. Si el identificador ya existe en la base de destino, se actualiza el registro vigente con los valores más recientes sin duplicar la fila; si todas las 9 columnas de negocio son idénticas pero tienen distinto `socrata_id`, se conserva el registro como evento independiente (ya que dos incidentes distintos pueden ocurrir el mismo día, en el mismo sector, departamento y con la misma tipología).
+- Si falta un campo: Se aplica una regla de imputación controlada según la criticidad de la columna: 
+    - Si falta `fecha_de_solicitud` o `tipo_de_incidente`, se envía a revisión y se excluye de los indicadores principales
+    - Si falta un campo descriptivo o de clasificación (`sector`, `orden_de_la_entidad`, `regi_n`, `departamento`, `clasificaci_n_taxonom_a` o `importancia`), no se descarta la fila para no perder el conteo real de incidentes; se rellena con el valor estándar **"NO REPORTADO"** (y 0 o -1 en divipola_departamento) para que sea visible y filtrable en el tablero.
+
+## Bitácora de decisiones
+
+| Fecha | Decisión | Por qué |
+|---|---|---|
+| 2026-11-26 | Usar `socrata_id` (renombrado a `id_fila`) como llave primaria del modelo y aplicar deduplicación `H1` con `ROW_NUMBER()`. | El esquema público de 9 columnas no incluye llave primaria; `id_fila` garantiza conservar las `4,243` filas sin perder incidentes distintos ocurridos el mismo día y sector. |
+| 2026-12-03 | Acotar el Indicador 1 al conteo absoluto de incidentes clasificados como `'Grave'` y `'Muy Grave'` (`1,739` registros). | Permite responder directamente qué órdenes y sectores concentran los incidentes críticos (`S6`) y aplicar validación estadística para conteos discretos (`Método A` en `S8`). |
+| 2026-12-08 | Modelar el esquema en estrella con una única tabla de dimensión (`mart.dim_tipo_incidente`, `27` filas) cruzada contra `mart.fct_incidentes`. | Evita llaves compuestas o duplicidades en el `JOIN` y mantiene exacta la granularidad de `4,243` filas totales y `1,739` incidentes graves (`S7`). |
+| 2026-12-09 | Excluir los años `2019` (10 meses), `2021` (11 meses) y `2026` (11 meses al `2026-11-11`) de las comparaciones interanuales y comparar únicamente años completos de 12 meses (`2024` vs. `2025`). | Comparar un año parcial contra un año completo sesga la variación porcentual y genera falsos descensos o aumentos (`S8`). |
 
 ## Carga y staging
 
@@ -251,3 +381,10 @@ Al evaluar conteos discretos de incidentes, se compara el cambio absoluto ($|n -
 **Lo que no dice:** No mide los ciberataques que ocurren en Colombia y no son reportados al ColCERT (subregistro), no normaliza los conteos por el tamaño o cantidad de entidades de cada sector, no permite comparar directamente el corte parcial de `2026` contra años completos y no explica si el salto de `2025` se debe a más ataques reales o a mayor capacidad de detección y notificación.
 
 **Recomendación:** Para los equipos de respuesta a incidentes (CSIRT) y responsables de seguridad digital en entidades públicas territoriales, priorizar jornadas preventivas de gestión de vulnerabilidades y parches en infraestructura expuesta porque los incidentes graves por `Sistema Vulnerable` en el orden `Territorial` pasaron de `1` a `25` en `2025` (`+24`, más que lo normal). Antes de decidir la asignación presupuestal definitiva, verificar cuántos de los `136` incidentes graves de `Phishing` registrados en el corte parcial de `2026` en el sector `Privado` corresponden a campañas masivas únicas y cruzar los conteos con el número total de entidades activas por sector.
+
+## Reglas del repositorio
+
+- Es público: nada de datos personales, contraseñas, tokens ni llaves.
+- Las credenciales van en un archivo `.env`, que Git ignora (ver `.gitignore`). `.env.example` muestra qué variables hacen falta, sin valores.
+- Cada commit explica en su mensaje qué se decidió y por qué.
+
